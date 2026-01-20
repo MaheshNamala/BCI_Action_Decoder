@@ -1,0 +1,95 @@
+﻿/* static/styles.css */
+:root{
+  --bg1: #0f172a;
+  --bg2: #0b2545;
+  --panel: #ffffff;
+  --muted: #9aa7bf;
+  --accent: #58a6ff;
+}
+
+html,body,#root {
+  height:100%;
+  margin:0;
+  font-family: Inter, "Segoe UI", Roboto, Arial, sans-serif;
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+  background: linear-gradient(180deg,var(--bg1) 0%, var(--bg2) 100%);
+  color: #e6eef8;
+}
+
+#root {
+  display:flex;
+  gap:18px;
+  padding:18px;
+  box-sizing:border-box;
+  align-items:flex-start;
+}
+
+/* LEFT (avatar) */
+.panel-left {
+  flex: 1 1 auto;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  min-width:760px;
+  max-width:1100px;
+}
+
+#canvas-wrapper {
+  width:100%;
+  height:680px;
+  max-height:calc(100vh - 150px);
+  border-radius:12px;
+  overflow:hidden;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+  background: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.01));
+  display:flex;
+  align-items:center;
+  justify-content:center;
+}
+
+#three-canvas {
+  width:100%;
+  height:100%;
+  display:block;
+}
+
+/* status */
+#status-bar{
+  width:100%;
+  max-width:1100px;
+  display:flex;
+  justify-content:space-between;
+  margin-top:12px;
+  color:var(--muted);
+  font-size:14px;
+}
+
+/* RIGHT (controls) */
+.panel-right{
+  width:360px;
+  min-width:320px;
+  background: rgba(255,255,255,0.03);
+  border-radius:10px;
+  padding:14px;
+  box-shadow: 0 8px 20px rgba(0,0,0,0.45);
+}
+
+.panel-right h2 { margin:0 0 10px 0; color:#fff; font-size:20px; }
+.uploader { display:flex; flex-direction:column; gap:8px; }
+.uploader input[type="file"] { color: #fff; }
+.btn-row { display:flex; gap:8px; margin-top:6px; }
+.btn-row button {
+  padding:8px 12px;
+  border-radius:8px;
+  border:0;
+  cursor:pointer;
+  background: var(--accent);
+  color:#042033;
+  font-weight:600;
+}
+.btn-row button:disabled { opacity:0.45; cursor:not-allowed; }
+
+.small { color:var(--muted); font-size:13px; margin-top:8px; display:block; }
+
+.notes { color:var(--muted); font-size:13px; margin-top:12px; }

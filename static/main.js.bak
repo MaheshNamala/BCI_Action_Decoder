@@ -1,0 +1,327 @@
+﻿// static/main.js
+// Replaces previous main; ensures avatar is visible and both hands can move.
+// Expects /api/upload_predict returning JSON like { action: "left"|"right"|..., prob:0.8, model: "..." }
+// Also supports { pred_label: 0|1 } fallback.
+
+(function(){
+  // UI elements
+  const canvas = document.getElementById('three-canvas');
+  const fileInput = document.getElementById('eegfile');
+  const btnUpload = document.getElementById('btn-upload');
+  const btnNext = document.getElementById('btn-next');
+  const serverRes = document.getElementById('server-res');
+  const curAction = document.getElementById('current-action');
+  const curProb = document.getElementById('current-prob');
+  const modelNameEl = document.getElementById('model-name');
+  const invertCheck = document.getElementById('invert-hand');
+
+  const API_UPLOAD = '/api/upload_predict';
+
+  // --- THREE setup -------------------------------------------------------
+  // renderer
+  const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  function resizeRenderer() {
+    const w = canvas.clientWidth || canvas.parentElement.clientWidth || 800;
+    const h = canvas.clientHeight || canvas.parentElement.clientHeight || 600;
+    if (canvas.width !== Math.floor(w * renderer.getPixelRatio()) || canvas.height !== Math.floor(h * renderer.getPixelRatio())) {
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  // scene + camera + controls
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xf7fbfd);
+  const camera = new THREE.PerspectiveCamera(45, 1366/768, 0.1, 2000);
+  camera.position.set(0, 140, 380);
+  const controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.target.set(0, 90, 0);
+  controls.update();
+
+  // lights
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x666666, 0.95); hemi.position.set(0, 200, 0); scene.add(hemi);
+  const dir = new THREE.DirectionalLight(0xffffff, 0.6); dir.position.set(80, 160, 100); scene.add(dir);
+  const amb = new THREE.AmbientLight(0x202020, 0.3); scene.add(amb);
+
+  // --- Build a faceless humanoid out of boxes -----------------------------
+  const human = new THREE.Group();
+  scene.add(human);
+
+  // materials
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x334e6f, roughness: 0.6, metalness: 0.05 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xdfe9f6, roughness: 0.8, metalness: 0.02 });
+
+  // torso
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(60, 100, 36), bodyMat);
+  torso.position.set(0, 110, 0);
+  human.add(torso);
+
+  // pelvis
+  const pelvis = new THREE.Mesh(new THREE.BoxGeometry(48, 28, 32), bodyMat);
+  pelvis.position.set(0, 72, 0);
+  human.add(pelvis);
+
+  // head (faceless cube)
+  const head = new THREE.Mesh(new THREE.BoxGeometry(50, 50, 50), skinMat);
+  head.position.set(0, 170, 0);
+  human.add(head);
+
+  // left arm: use pivot group at shoulder (so rotation is around shoulder)
+  const leftShoulder = new THREE.Group();
+  leftShoulder.position.set(-48, 150, 0); // relative to human
+  human.add(leftShoulder);
+  const leftUpper = new THREE.Mesh(new THREE.BoxGeometry(18, 60, 18), bodyMat);
+  leftUpper.position.set(0, -30, 0);
+  leftShoulder.add(leftUpper);
+  const leftLower = new THREE.Mesh(new THREE.BoxGeometry(16, 52, 16), bodyMat);
+  leftLower.position.set(0, -56, 0);
+  leftUpper.add(leftLower);
+
+  // right arm
+  const rightShoulder = new THREE.Group();
+  rightShoulder.position.set(48, 150, 0);
+  human.add(rightShoulder);
+  const rightUpper = new THREE.Mesh(new THREE.BoxGeometry(18, 60, 18), bodyMat);
+  rightUpper.position.set(0, -30, 0);
+  rightShoulder.add(rightUpper);
+  const rightLower = new THREE.Mesh(new THREE.BoxGeometry(16, 52, 16), bodyMat);
+  rightLower.position.set(0, -56, 0);
+  rightUpper.add(rightLower);
+
+  // legs (static)
+  const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(18, 80, 18), bodyMat); leftLeg.position.set(-16, 10, 0); human.add(leftLeg);
+  const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(18, 80, 18), bodyMat); rightLeg.position.set(16, 10, 0); human.add(rightLeg);
+
+  // ground plane subtle
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(2000,2000), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+  ground.rotation.x = -Math.PI/2; ground.position.y = -10; scene.add(ground);
+
+  // start visible (ensure camera frames human)
+  camera.lookAt(0, 100, 0);
+
+  // --- Rendering loop ----------------------------------------------------
+  function render() {
+    resizeRenderer();
+    renderer.render(scene, camera);
+  }
+  function loop() {
+    requestAnimationFrame(loop);
+    render();
+  }
+  loop();
+
+  // --- Animation helpers -------------------------------------------------
+  let animating = false;
+  // returns promise that completes when animation finished
+  function animateShoulder(shoulderGroup, raiseDeg = -70, upDuration = 520, holdMs = 220, downDuration = 420) {
+    // rotate around X (raising arm is negative rotation)
+    return new Promise((resolve) => {
+      if (animating === false) animating = true;
+      const start = performance.now();
+      const init = shoulderGroup.rotation.x || 0;
+      const target = THREE.MathUtils.degToRad(raiseDeg);
+      // up
+      function upFrame(t) {
+        const p = Math.min(1, (t - start) / upDuration);
+        const ease = p < 0.5 ? 2 * p * p : -1 + (4 - 2 * p) * p; // smooth
+        shoulderGroup.rotation.x = init + (target - init) * ease;
+        if (p < 1) requestAnimationFrame(upFrame);
+        else {
+          // hold then down
+          setTimeout(() => {
+            const downStart = performance.now();
+            const init2 = shoulderGroup.rotation.x;
+            function downFrame(t2) {
+              const p2 = Math.min(1, (t2 - downStart) / downDuration);
+              const ease2 = p2 < 0.5 ? 2 * p2 * p2 : -1 + (4 - 2 * p2) * p2;
+              shoulderGroup.rotation.x = init2 + (0 - init2) * ease2;
+              if (p2 < 1) requestAnimationFrame(downFrame);
+              else { animating = false; resolve(); }
+            }
+            requestAnimationFrame(downFrame);
+          }, holdMs);
+        }
+      }
+      requestAnimationFrame(upFrame);
+    });
+  }
+
+  // quick noop small head nod
+  function nodHead() {
+    if (animating) return;
+    animating = true;
+    const s = performance.now();
+    const dur = 250;
+    const init = head.rotation.x || 0;
+    const tgt = 0.18;
+    function go(t) {
+      const p = Math.min(1, (t - s)/dur);
+      head.rotation.x = init + (tgt-init)*p;
+      if (p < 1) requestAnimationFrame(go);
+      else {
+        const s2 = performance.now();
+        function back(t2) {
+          const p2 = Math.min(1, (t2 - s2)/dur);
+          head.rotation.x = tgt + (0 - tgt)*p2;
+          if (p2 < 1) requestAnimationFrame(back);
+          else { animating = false; }
+        }
+        requestAnimationFrame(back);
+      }
+    }
+    requestAnimationFrame(go);
+  }
+
+  // --- Server response handling & "both-hands" guard logic -------------
+  let lastActions = []; // string array
+  const REPEAT_THRESHOLD = 3; // after this many same responses, alternate to avoid only one-hand effect
+
+  // Decide final action to animate (may alternate if server is stuck returning same)
+  function decideAction(serverActionRaw) {
+    // normalize
+    let a = null;
+    if (!serverActionRaw && typeof serverActionRaw !== 'string') {
+      a = null;
+    } else {
+      a = String(serverActionRaw).toLowerCase().trim();
+    }
+    if (a === '0') a = 'left';
+    if (a === '1') a = 'right';
+    // update history
+    lastActions.push(a);
+    if (lastActions.length > 12) lastActions.shift();
+
+    // check if last REPEAT_THRESHOLD+ are the same non-null value
+    const hist = lastActions.slice(- (REPEAT_THRESHOLD + 1));
+    const allSame = hist.length === (REPEAT_THRESHOLD + 1) && hist.every(x => x === hist[0] && x !== null);
+    if (allSame) {
+      // alternate on even repeats to show both hands: pick toggled variant
+      const occurrences = lastActions.filter(x => x === hist[0]).length;
+      const shouldFlip = (occurrences % 2 === 0); // flip on even occurrence
+      if (shouldFlip) {
+        // flip left<->right for animation but do not change reported action text
+        return { action: (hist[0] === 'left' ? 'right' : (hist[0] === 'right' ? 'left' : hist[0])), flippedForDemo: true, orig: hist[0] };
+      } else {
+        return { action: hist[0], flippedForDemo: false, orig: hist[0] };
+      }
+    }
+    return { action: a, flippedForDemo: false, orig: a };
+  }
+
+  // Apply action: accepts normalized actions like 'left','right','both', null
+  async function applyAction(actionObj, prob, raw) {
+    const invert = invertCheck.checked;
+    // choose finalAction taking inversion into account
+    let act = actionObj.action;
+    if (act === null) {
+      nodHead();
+      return;
+    }
+    // if server provided 'both' -> animate both
+    if (act === 'both') {
+      curAction.textContent = "Action: both";
+      curProb.textContent = prob == null ? '—' : (prob*100).toFixed(1) + '%';
+      // both with small offset
+      await animateShoulder(invert ? rightShoulder : leftShoulder, -55, 480, 200, 420);
+      await animateShoulder(invert ? leftShoulder : rightShoulder, -55, 480, 200, 420);
+      return;
+    }
+    // map string to which shoulder to animate
+    let animateLeft = (act === 'left');
+    let animateRight = (act === 'right');
+
+    // if invert checkbox flip animation target
+    if (invert) [animateLeft, animateRight] = [animateRight, animateLeft];
+
+    // show status (display original server action, plus if we flipped for demo)
+    let disp = actionObj.orig || act;
+    if (actionObj.flippedForDemo) disp += " (alt-demo)";
+    curAction.textContent = "Action: " + disp;
+    curProb.textContent = prob == null ? '—' : (prob*100).toFixed(1) + '%';
+
+    // log raw server object to debug area
+    logServer(raw);
+
+    // animate accordingly; prefer to animate non-blocking but don't overlap heavy animations
+    if (animateLeft && !animateRight) {
+      try { await animateShoulder(leftShoulder, -70, 520, 220, 420); } catch(e){}
+    } else if (animateRight && !animateLeft) {
+      try { await animateShoulder(rightShoulder, -70, 520, 220, 420); } catch(e){}
+    } else if (animateLeft && animateRight) {
+      // both: small stagger
+      try {
+        await animateShoulder(leftShoulder, -55, 480, 180, 360);
+        await animateShoulder(rightShoulder, -55, 480, 200, 360);
+      } catch(e){}
+    } else {
+      // unknown: small nod
+      nodHead();
+    }
+  }
+
+  // debug append
+  function logServer(o){
+    try {
+      const now = new Date().toLocaleTimeString();
+      serverRes.textContent = `[${now}] ${JSON.stringify(o)}\n\n` + serverRes.textContent;
+    } catch(e){}
+  }
+
+  // --- Upload / predict logic -------------------------------------------
+  async function uploadAndPredict(){
+    const f = fileInput.files && fileInput.files[0];
+    if (!f) { alert('Select a file (edf/gdf/npy) to upload'); return; }
+    btnUpload.disabled = true; btnUpload.textContent = 'Uploading...';
+    try {
+      const fd = new FormData();
+      fd.append('file', f, f.name);
+      const resp = await fetch(API_UPLOAD, { method: 'POST', body: fd });
+      const text = await resp.text();
+      let j = null;
+      try { j = JSON.parse(text); } catch(e){
+        // server might have returned HTML or error; show raw
+        serverRes.textContent = 'Bad server response (not JSON):\n' + text + '\n\n' + serverRes.textContent;
+        btnUpload.disabled = false; btnUpload.textContent = 'Upload & Predict';
+        return;
+      }
+      if (!resp.ok) {
+        serverRes.textContent = 'Server error:\n' + JSON.stringify(j, null, 2) + '\n\n' + serverRes.textContent;
+        btnUpload.disabled = false; btnUpload.textContent = 'Upload & Predict';
+        return;
+      }
+      // parse server JSON: prefer action, fallback to pred_label
+      let action = j.action !== undefined ? j.action : (j.pred_label !== undefined ? (j.pred_label == 0 ? 'left' : 'right') : null);
+      modelNameEl.textContent = j.model || '(unknown)';
+      const decided = decideAction(action);
+      await applyAction(decided, (j.prob !== undefined ? j.prob : (j.probability !== undefined ? j.probability : null)), j);
+    } catch(err) {
+      serverRes.textContent = 'Upload exception: ' + String(err) + '\n\n' + serverRes.textContent;
+    } finally {
+      btnUpload.disabled = false; btnUpload.textContent = 'Upload & Predict';
+    }
+  }
+
+  btnUpload.addEventListener('click', uploadAndPredict);
+  btnNext.addEventListener('click', ()=> {
+    // demo: both arms
+    (async ()=> {
+      await animateShoulder(leftShoulder, -60, 480, 160, 420);
+      await animateShoulder(rightShoulder, -60, 480, 160, 420);
+    })();
+  });
+
+  // expose small helper for debugging in console:
+  window._bci_demo = {
+    leftShoulder, rightShoulder, head, animateShoulder, nodHead, decideAction, lastActions
+  };
+
+  // initial status
+  curAction.textContent = 'Action: —';
+  curProb.textContent = 'Confidence: —';
+  serverRes.textContent = 'Ready. Upload a .npy or .edf file.\n';
+
+  // ensure canvas sized now
+  setTimeout(() => { resizeRenderer(); render(); }, 120);
+})();

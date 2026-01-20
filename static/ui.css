@@ -1,0 +1,40 @@
+/* static/ui.css - clean, modern layout sized for 1366x768 */
+:root{
+  --bg:#f5f8fb;
+  --card:#ffffff;
+  --accent:#2b7cff;
+  --muted:#777;
+  --maxwidth:1366px;
+}
+
+*{box-sizing:border-box;font-family:Inter,Segoe UI,Arial,sans-serif}
+html,body,#app{height:100%;margin:0;background:var(--bg);}
+
+header{
+  display:flex;align-items:center;justify-content:space-between;padding:14px 24px;background:linear-gradient(90deg,#eef6ff, #f8fbff);border-bottom:1px solid #e2e8f0;
+}
+header h1{margin:0;font-size:20px;color:#0b2545}
+.header-right{display:flex;gap:16px;align-items:center;font-size:13px;color:var(--muted)}
+main{display:flex;gap:18px;padding:20px;max-width:var(--maxwidth);margin:0 auto;align-items:flex-start}
+
+/* left pane (avatar) */
+#left-pane{flex:1;display:flex;flex-direction:column;align-items:center;gap:12px;min-width:680px}
+#canvas-wrap{width:100%;max-width:760px;height:620px;background:linear-gradient(180deg,#ffffff,#f6fbff);border-radius:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(12,40,70,0.06);border:1px solid #e6eef6}
+#avatar{width:90%;height:95%}
+
+/* info under avatar */
+#info{display:flex;gap:20px;width:100%;max-width:760px;justify-content:space-between;padding:8px 12px}
+#current-action{font-weight:600}
+#current-prob{color:var(--muted)}
+
+/* right pane controls */
+#right-pane{width:420px;display:flex;flex-direction:column;gap:12px}
+.card{background:var(--card);border-radius:12px;padding:18px;box-shadow:0 6px 20px rgba(12,40,70,0.06);border:1px solid #e9f1ff}
+.file-row{display:flex;gap:8px;align-items:center}
+.file-row input[type=file]{flex:1}
+.btn{padding:10px 14px;border-radius:8px;border:0;background:#ddd;cursor:pointer}
+.btn.primary{background:var(--accent);color:white;font-weight:600}
+.controls-row{display:flex;gap:10px;align-items:center;margin-top:12px}
+.log{margin-top:12px;background:#fbfdff;border-radius:8px;padding:10px;border:1px solid #eef6ff}
+.log pre{margin:0;height:220px;overflow:auto;font-size:13px}
+footer{max-width:var(--maxwidth);margin:12px auto;padding:6px 24px;color:var(--muted);font-size:12px}
